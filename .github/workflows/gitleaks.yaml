@@ -1,7 +1,9 @@
 # Reusable workflow: scans a pull request's new commits for committed secrets
 # with gitleaks (MIT, https://github.com/gitleaks/gitleaks). GitHub secret
 # scanning and push protection are paid on private repos, so this is our check
-# there. Each repo calls it from a pull_request workflow, pinned to a commit:
+# there. Each repo calls it from a pull_request workflow, pinned to the commit
+# of a release tag here (vX.Y.Z), with that tag in the comment so zizmor's
+# ref-version-mismatch audit can check the two agree:
 #
 #   on:
 #     pull_request:
@@ -9,9 +11,14 @@
 #     contents: read
 #   jobs:
 #     gitleaks:
-#       uses: shorebirdtech/.github/.github/workflows/gitleaks.yaml@<sha> # main
+#       uses: shorebirdtech/.github/.github/workflows/gitleaks.yaml@<sha> # vX.Y.Z
 #
-# The calling repo's .gitleaks.toml and .gitleaksignore apply, if it has them.
+# The calling repo's .gitleaks.toml and .gitleaksignore apply, if it has them,
+# read from the PR's head: a PR can allowlist its own finding, so review any
+# change to them as closely as a finding.
+#
+# A pin bump must name a tagged commit on main: GitHub resolves a SHA pushed to
+# any fork of this public repo too.
 #
 # Runs the release binary, checksum-pinned, rather than gitleaks-action, which
 # needs a licence key for organization repos.
