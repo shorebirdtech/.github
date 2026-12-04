@@ -1,0 +1,83 @@
+# Reusable workflow: scans a pull request's new commits for committed secrets
+# with gitleaks (MIT, https://github.com/gitleaks/gitleaks). GitHub secret
+# scanning and push protection are paid on private repos, so this is our check
+# there. Each repo calls it from a pull_request workflow, pinned to the commit
+# of a release tag here (vX.Y.Z), with that tag in the comment so zizmor's
+# ref-version-mismatch audit can check the two agree:
+#
+#   on:
+#     pull_request:
+#   permissions:
+#     contents: read
+#   jobs:
+#     gitleaks:
+#       uses: shorebirdtech/.github/.github/workflows/gitleaks.yaml@<sha> # vX.Y.Z
+#
+# The calling repo's .gitleaks.toml and .gitleaksignore apply, if it has them,
+# read from the PR's head: a PR can allowlist its own finding, so review any
+# change to them as closely as a finding.
+#
+# A pin bump must name a tagged commit on main: GitHub resolves a SHA pushed to
+# any fork of this public repo too.
+#
+# Runs the release binary, checksum-pinned, rather than gitleaks-action, which
+# needs a licence key for organization repos.
+#
+# A false positive: add its fingerprint (printed in the log) to the calling
+# repo's .gitleaksignore, with a comment saying why. A real secret: rotate it
+# first; removing it from the branch does not take it out of the PR's history.
+name: Gitleaks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Require a pull_request caller
+        run: |
+          if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+            echo "::error::Call this workflow from a pull_request workflow."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Full history, so BASE_SHA..HEAD_SHA is exactly the PR's commits
+          # even after it merges the base branch in. Blobless: a later step
+          # fetches the file versions those commits touch.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+      # gitleaks ignores a failed git fetch and passes on what it could read,
+      # so fetch the PR's file versions here, where a failure fails the job,
+      # and gitleaks then needs no fetch. The token is passed to this one git
+      # command rather than left in .git/config.
+      - name: Fetch the PR's file versions
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            log -p "$BASE_SHA..$HEAD_SHA" > /dev/null
+      - name: Scan the PR's commits
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner \
+            --log-opts="$BASE_SHA..$HEAD_SHA"
