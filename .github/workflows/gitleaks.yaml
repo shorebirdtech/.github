@@ -24,7 +24,9 @@
 # needs a licence key for organization repos.
 #
 # A false positive: add its fingerprint (printed in the log) to the calling
-# repo's .gitleaksignore, with a comment saying why. A real secret: rotate it
+# repo's .gitleaksignore, with a comment saying why. An inline
+# `gitleaks:allow` comment is not honoured (--ignore-gitleaks-allow): allowlist
+# in .gitleaks.toml or .gitleaksignore, where the change is easy to review. A real secret: rotate it
 # first; removing it from the branch does not take it out of the PR's history.
 name: Gitleaks
 
@@ -86,4 +88,5 @@ jobs:
       - name: Scan the PR's commits
         run: |
           "$RUNNER_TEMP/gitleaks" git . --redact --verbose --no-banner \
+            --ignore-gitleaks-allow \
             --log-opts="$BASE_SHA..$HEAD_SHA"
