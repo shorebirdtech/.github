@@ -26,8 +26,9 @@
 # A false positive: add its fingerprint (printed in the log) to the calling
 # repo's .gitleaksignore, with a comment saying why. An inline
 # `gitleaks:allow` comment is not honoured (--ignore-gitleaks-allow): allowlist
-# in .gitleaks.toml or .gitleaksignore, where the change is easy to review. A real secret: rotate it
-# first; removing it from the branch does not take it out of the PR's history.
+# in .gitleaks.toml or .gitleaksignore, where the change is easy to review. A
+# real secret: rotate it first; removing it from the branch does not take it
+# out of the PR's history.
 name: Gitleaks
 
 on:
@@ -68,10 +69,6 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
-      # gitleaks reads git log -p. Diff every file as text, whatever
-      # .gitattributes says or git guesses, so it reads them all.
-      - name: Diff every file as text
-        run: echo '* diff' > .git/info/attributes
       # gitleaks ignores a failed git fetch and passes on what it could read,
       # so fetch the PR's file versions here, where a failure fails the job,
       # and gitleaks then needs no fetch. The token is passed to this one git
@@ -83,8 +80,15 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
             log -p "$BASE_SHA..$HEAD_SHA" > /dev/null
-      # --verbose prints each finding (file, line, rule, fingerprint), redacted;
-      # without it the log says only how many were found.
+      # gitleaks reads git log -p. Diff every file as text, whatever
+      # .gitattributes says or git guesses, so it reads every file its own
+      # path allowlist doesn't skip. After the fetch, which only needs the
+      # blobs, so large binaries are diffed once.
+      - name: Diff every file as text
+        run: echo '* diff' > .git/info/attributes
+      # --verbose prints each finding's file, line, rule and fingerprint;
+      # without it the log says only how many were found. --redact hides the
+      # matched secret, but up to ~20 characters either side of it print as is.
       - name: Scan the PR's commits
         run: |
           "$RUNNER_TEMP/gitleaks" git . --redact --verbose --no-banner \
